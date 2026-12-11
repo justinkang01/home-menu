@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import Image from "next/image";
 
 type PublicMenuItem = {
   id: string;
@@ -177,8 +178,17 @@ export default function KioskMenuPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-8 pt-10 pb-36">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-4xl font-semibold">{menuName}</h1>
+      <header className="flex flex-col gap-3">
+        <h1>
+          <Image
+            src="/cafe-205-logo.svg"
+            alt={menuName || "cafe 205"}
+            width={96}
+            height={91}
+            preload
+            className="h-24 w-auto"
+          />
+        </h1>
         <p className="text-lg text-muted">Tap what you&apos;d like, then place your order.</p>
       </header>
 
