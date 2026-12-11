@@ -38,6 +38,7 @@ export default function KioskMenuPage() {
 
   const [step, setStep] = useState<Step>("menu");
   const [cart, setCart] = useState<Record<string, number>>({}); // cartKey -> quantity
+  const [pickingFor, setPickingFor] = useState<PublicMenuItem | null>(null); // option popup
   const [name, setName] = useState("");
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -79,6 +80,7 @@ export default function KioskMenuPage() {
 
   const resetForNextGuest = useCallback(() => {
     setCart({});
+    setPickingFor(null);
     setName("");
     setConfirmedName("");
     setOrderError(null);
@@ -194,9 +196,11 @@ export default function KioskMenuPage() {
 
   const categories = Array.from(new Set(items.map((i) => i.category || "Menu")));
 
+  // Landscape: categories sit side by side (Drinks | Food) so the whole menu fits
+  // on screen without scrolling. Portrait: categories stack, items in two columns.
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-8 pt-10 pb-36">
-      <header className="flex flex-col gap-3">
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-8 pt-10 pb-36 landscape:gap-5 landscape:pt-6 landscape:pb-28">
+      <header className="flex flex-col gap-3 landscape:flex-row landscape:items-end landscape:gap-6">
         <h1>
           <Image
             src="/cafe-205-logo.svg"
@@ -204,19 +208,22 @@ export default function KioskMenuPage() {
             width={96}
             height={91}
             preload
-            className="h-24 w-auto"
+            className="h-24 w-auto landscape:h-16"
           />
         </h1>
         <p className="text-lg text-muted">Tap what you&apos;d like, then place your order.</p>
       </header>
 
-      <section className="flex flex-col gap-8">
+      <section
+        className="flex flex-col gap-8 landscape:grid landscape:grid-cols-[repeat(var(--columns),minmax(0,1fr))] landscape:items-start landscape:gap-6"
+        style={{ "--columns": Math.max(1, Math.min(categories.length, 3)) } as React.CSSProperties}
+      >
         {categories.map((category) => (
           <div key={category} className="flex flex-col gap-3">
             <h2 className="text-base font-semibold tracking-wide text-muted uppercase">
               {category}
             </h2>
-            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 landscape:grid-cols-1">
               {items
                 .filter((i) => (i.category || "Menu") === category)
                 .map((item) => (
@@ -225,6 +232,7 @@ export default function KioskMenuPage() {
                     item={item}
                     quantityFor={(option) => cart[cartKey(item.id, option)] ?? 0}
                     onChange={(option, delta) => updateCartQuantity(cartKey(item.id, option), delta)}
+                    onPickOption={() => setPickingFor(item)}
                   />
                 ))}
             </div>
@@ -258,6 +266,43 @@ export default function KioskMenuPage() {
                 Place order
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {pickingFor && step === "menu" && (
+        <div
+          className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 px-6"
+          onClick={() => setPickingFor(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-md flex-col gap-5 rounded-2xl bg-background p-8 shadow-xl"
+          >
+            <div>
+              <h2 className="text-2xl font-semibold">{pickingFor.name}</h2>
+              <p className="mt-1 text-lg text-muted">How would you like it?</p>
+            </div>
+            <div className={`grid gap-3 ${pickingFor.options.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+              {pickingFor.options.map((option) => (
+                <button
+                  key={option}
+                  onClick={() => {
+                    updateCartQuantity(cartKey(pickingFor.id, option), 1);
+                    setPickingFor(null);
+                  }}
+                  className="h-24 rounded-xl bg-accent text-2xl font-semibold text-accent-foreground capitalize active:bg-accent-hover"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setPickingFor(null)}
+              className="rounded-xl border border-border bg-white px-4 py-3 text-lg active:bg-border-soft"
+            >
+              Cancel
+            </button>
           </div>
         </div>
       )}
@@ -324,14 +369,17 @@ function MenuItemCard({
   item,
   quantityFor,
   onChange,
+  onPickOption,
 }: {
   item: PublicMenuItem;
   quantityFor: (option: string | null) => number;
   onChange: (option: string | null, delta: number) => void;
+  onPickOption: () => void; // opens the iced/hot popup for items with options
 }) {
   const pickOne = item.options.length >= 2;
   const fixedOption = pickOne ? null : (item.options[0] ?? null);
   const total = choicesFor(item).reduce((sum, option) => sum + quantityFor(option), 0);
+  const add = () => (pickOne ? onPickOption() : onChange(fixedOption, 1));
 
   const title = (
     <>
@@ -349,50 +397,46 @@ function MenuItemCard({
 
   return (
     <div
-      className={`flex min-h-24 gap-3 rounded-xl border-2 bg-white px-5 py-4 transition-colors ${
-        pickOne ? "flex-col" : "items-center justify-between"
-      } ${total > 0 ? "border-accent" : "border-border"}`}
+      className={`flex min-h-20 items-center justify-between gap-3 rounded-xl border-2 bg-white px-5 py-3 transition-colors ${
+        total > 0 ? "border-accent" : "border-border"
+      }`}
     >
+      <button onClick={add} className="min-w-0 flex-1 self-stretch text-left">
+        {title}
+      </button>
       {pickOne ? (
-        <>
-          <div>{title}</div>
-          <div className="flex flex-col gap-2">
-            {item.options.map((option) => {
-              const quantity = quantityFor(option);
-              return (
-                <div
-                  key={option}
-                  className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2 ${
-                    quantity > 0 ? "border-accent bg-background" : "border-border"
-                  }`}
-                >
-                  <button
-                    onClick={() => onChange(option, 1)}
-                    className="min-w-0 flex-1 self-stretch text-left text-lg capitalize"
-                  >
-                    {option}
-                  </button>
-                  <Stepper
-                    label={`${option} ${item.name}`}
-                    quantity={quantity}
-                    onChange={(delta) => onChange(option, delta)}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </>
-      ) : (
-        <>
-          <button onClick={() => onChange(fixedOption, 1)} className="min-w-0 flex-1 self-stretch text-left">
-            {title}
+        <div className="flex shrink-0 items-center gap-2">
+          {/* One tag per chosen option, e.g. "Iced 1 −"; tapping it removes one. */}
+          {item.options
+            .filter((option) => quantityFor(option) > 0)
+            .map((option) => (
+              <button
+                key={option}
+                onClick={() => onChange(option, -1)}
+                aria-label={`Remove one ${option} ${item.name}`}
+                className="flex h-10 items-center gap-1.5 rounded-full border border-accent bg-background pr-2 pl-3 text-base capitalize active:bg-border-soft"
+              >
+                {option}
+                <span className="font-semibold">{quantityFor(option)}</span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-muted">
+                  &minus;
+                </span>
+              </button>
+            ))}
+          <button
+            onClick={onPickOption}
+            aria-label={`Add ${item.name}`}
+            className="h-12 w-12 rounded-full bg-accent text-2xl text-accent-foreground active:bg-accent-hover"
+          >
+            +
           </button>
-          <Stepper
-            label={item.name}
-            quantity={quantityFor(fixedOption)}
-            onChange={(delta) => onChange(fixedOption, delta)}
-          />
-        </>
+        </div>
+      ) : (
+        <Stepper
+          label={item.name}
+          quantity={quantityFor(fixedOption)}
+          onChange={(delta) => onChange(fixedOption, delta)}
+        />
       )}
     </div>
   );

@@ -62,7 +62,7 @@ Loading replaces all current items (past orders keep their item names). The iPad
 Only `name` is required per item. Items appear in the order listed; `"available": false` loads an item as 86'd.
 
 `options` controls drink choices on the iPad:
-- **Two or more** (`["iced", "hot"]`): the guest picks one per drink, and the order on the dashboard shows it, e.g. "Latte (iced)".
+- **Two or more** (`["iced", "hot"]`): tapping the item on the iPad pops up a choice; each pick shows on the card as a tag ("Iced 1 −", tap to remove one), and the dashboard shows it on the order, e.g. "Latte (iced)".
 - **Exactly one** (`["hot"]`): shown as a small label next to the name; nothing to pick.
 - **None**: no options.
 
