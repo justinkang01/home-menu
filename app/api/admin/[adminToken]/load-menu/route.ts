@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getMenuByAdminToken } from "@/lib/adminAuth";
+import { getMenuByAdminToken, replaceMenuItems } from "@/lib/db";
 import { parseMenuJson, type ParsedMenuJson } from "@/lib/menuJson";
 import { loadPreset } from "@/lib/menuPresets";
 
@@ -12,7 +11,7 @@ export async function POST(
   { params }: { params: Promise<{ adminToken: string }> }
 ) {
   const { adminToken } = await params;
-  const menu = await getMenuByAdminToken(adminToken);
+  const menu = getMenuByAdminToken(adminToken);
 
   if (!menu) {
     return NextResponse.json({ error: "Menu not found" }, { status: 404 });
@@ -38,36 +37,7 @@ export async function POST(
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
-  const { data: oldItems } = await supabaseAdmin
-    .from("menu_items")
-    .select("id")
-    .eq("menu_id", menu.id);
-
-  // Insert the new items first so a failure never leaves the menu empty.
-  const { data: newItems, error: insertError } = await supabaseAdmin
-    .from("menu_items")
-    .insert(parsed.items.map((item, index) => ({ ...item, menu_id: menu.id, sort_order: index })))
-    .select();
-
-  if (insertError || !newItems) {
-    return NextResponse.json({ error: "Failed to load menu" }, { status: 500 });
-  }
-
-  const oldIds = (oldItems ?? []).map((i) => i.id);
-  if (oldIds.length > 0) {
-    const { error: deleteError } = await supabaseAdmin
-      .from("menu_items")
-      .delete()
-      .eq("menu_id", menu.id)
-      .in("id", oldIds);
-
-    if (deleteError) {
-      return NextResponse.json(
-        { error: "Loaded the new items but couldn't remove the old ones. Delete them by hand." },
-        { status: 500 }
-      );
-    }
-  }
-
-  return NextResponse.json({ name: parsed.name, itemCount: newItems.length });
+  // One transaction: either the whole new menu goes in or nothing changes.
+  const itemCount = replaceMenuItems(menu.id, parsed.items);
+  return NextResponse.json({ name: parsed.name, itemCount });
 }

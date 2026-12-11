@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { supabaseClient } from "@/lib/supabaseClient";
 import type { Menu, MenuItem, Order, OrderStatus } from "@/lib/types";
 import { MenuLoader } from "./MenuLoader";
 
@@ -10,7 +9,10 @@ type Snapshot = {
   menu: Menu;
   items: MenuItem[];
   orders: Order[];
+  ipadBaseUrls: string[]; // this computer's addresses on the Wi-Fi, best first
 };
+
+const ORDER_POLL_MS = 2000;
 
 const STATUS_FLOW: OrderStatus[] = ["pending", "preparing", "served"];
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -32,10 +34,13 @@ export default function AdminPage() {
   const [editCategory, setEditCategory] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const guestUrl = useMemo(() => {
-    if (!snapshot || typeof window === "undefined") return "";
-    return `${window.location.origin}/m/${snapshot.menu.guest_slug}`;
+  // Links the iPad can open: this computer's Wi-Fi addresses, not "localhost".
+  const ipadUrls = useMemo(() => {
+    if (!snapshot || typeof window === "undefined") return [];
+    const bases = snapshot.ipadBaseUrls.length > 0 ? snapshot.ipadBaseUrls : [window.location.origin];
+    return bases.map((base) => `${base}/m/${snapshot.menu.guest_slug}`);
   }, [snapshot]);
+  const guestUrl = ipadUrls[0] ?? "";
 
   const loadSnapshot = useCallback(async () => {
     const res = await fetch(`/api/admin/${adminToken}`);
@@ -52,38 +57,13 @@ export default function AdminPage() {
     loadSnapshot();
   }, [loadSnapshot]);
 
+  // New orders from the iPad show up within a couple of seconds.
   useEffect(() => {
-    const menuId = snapshot?.menu.id;
-    if (!menuId) return;
-
-    const channel = supabaseClient
-      .channel(`admin-orders-${menuId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "orders", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "orders" },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "order_items", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .subscribe();
-
-    return () => {
-      supabaseClient.removeChannel(channel);
-    };
-  }, [snapshot?.menu.id, loadSnapshot]);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadSnapshot();
+    }, ORDER_POLL_MS);
+    return () => clearInterval(interval);
+  }, [loadSnapshot]);
 
   async function handleAddItem(e: React.FormEvent) {
     e.preventDefault();
@@ -208,7 +188,14 @@ export default function AdminPage() {
           </a>
         </div>
         <p className="text-xs text-muted">
-          Open this link in Safari on the iPad, then Share &rarr; Add to Home Screen to run it full-screen.
+          With the iPad on the same Wi-Fi, open this link in Safari, then Share &rarr; Add to Home Screen to run it
+          full-screen.
+          {ipadUrls.length > 1 && (
+            <>
+              {" "}
+              If it doesn&apos;t load, try <code className="rounded bg-border-soft px-1">{ipadUrls[1]}</code>
+            </>
+          )}
         </p>
       </header>
 

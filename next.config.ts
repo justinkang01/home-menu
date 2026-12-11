@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     "/api/admin/*/presets": ["./menu-presets/**/*.json"],
     "/api/admin/*/load-menu": ["./menu-presets/**/*.json"],
   },
+  // Let the iPad use `npm run dev` over Wi-Fi (Mac's .local name or home-network IPs).
+  // Not needed for `npm run cafe`, which runs the production server.
+  allowedDevOrigins: ["*.local", "192.168.*.*", "10.*.*.*", "172.*.*.*"],
 };
 
 export default nextConfig;

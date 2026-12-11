@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMenuByAdminToken } from "@/lib/adminAuth";
+import { getMenuByAdminToken } from "@/lib/db";
 import { listPresets } from "@/lib/menuPresets";
 
 export async function GET(
@@ -7,7 +7,7 @@ export async function GET(
   { params }: { params: Promise<{ adminToken: string }> }
 ) {
   const { adminToken } = await params;
-  const menu = await getMenuByAdminToken(adminToken);
+  const menu = getMenuByAdminToken(adminToken);
 
   if (!menu) {
     return NextResponse.json({ error: "Menu not found" }, { status: 404 });
