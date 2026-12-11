@@ -9,6 +9,7 @@ type PublicMenuItem = {
   name: string;
   category: string | null;
   description: string | null;
+  options: string[];
   is_available: boolean;
   sort_order: number;
 };
@@ -17,6 +18,13 @@ type Step = "menu" | "name" | "done";
 
 const RESET_SECONDS = 6;
 const MAX_QUANTITY = 20;
+const MENU_REFRESH_MS = 30_000;
+
+// Items with two or more options (e.g. iced / hot) are picked per option;
+// an item with one option always uses it; others have no option.
+const choicesFor = (item: PublicMenuItem): (string | null)[] =>
+  item.options.length >= 2 ? item.options : [item.options[0] ?? null];
+const cartKey = (itemId: string, option: string | null) => `${itemId}|${option ?? ""}`;
 
 // Kiosk-style ordering page, meant to stay open on a shared iPad at the counter.
 // Flow: pick items -> enter name -> confirmation -> back to the menu after 6s.
@@ -29,7 +37,8 @@ export default function KioskMenuPage() {
   const [loading, setLoading] = useState(true);
 
   const [step, setStep] = useState<Step>("menu");
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<Record<string, number>>({}); // cartKey -> quantity
+  const [pickingFor, setPickingFor] = useState<PublicMenuItem | null>(null); // option popup
   const [name, setName] = useState("");
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -45,13 +54,12 @@ export default function KioskMenuPage() {
       }
       if (!res.ok) return;
       const data = await res.json();
+      const loaded = data.items as PublicMenuItem[];
       setMenuName(data.menu.name);
-      setItems(data.items);
-      // Drop anything from the cart that was 86'd since the last load.
-      const availableIds = new Set((data.items as PublicMenuItem[]).map((i) => i.id));
-      setCart((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([id]) => availableIds.has(id)))
-      );
+      setItems(loaded);
+      // Drop anything from the cart that was 86'd or whose options changed.
+      const validKeys = new Set(loaded.flatMap((item) => choicesFor(item).map((o) => cartKey(item.id, o))));
+      setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => validKeys.has(key))));
     } finally {
       setLoading(false);
     }
@@ -61,8 +69,18 @@ export default function KioskMenuPage() {
     loadMenu();
   }, [loadMenu]);
 
+  // Keep an idle iPad in sync when the host loads a new menu or 86's an item.
+  useEffect(() => {
+    if (step !== "menu") return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadMenu();
+    }, MENU_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [step, loadMenu]);
+
   const resetForNextGuest = useCallback(() => {
     setCart({});
+    setPickingFor(null);
     setName("");
     setConfirmedName("");
     setOrderError(null);
@@ -82,20 +100,22 @@ export default function KioskMenuPage() {
     return () => clearTimeout(timer);
   }, [step, secondsLeft, resetForNextGuest]);
 
-  function updateCartQuantity(itemId: string, delta: number) {
+  function updateCartQuantity(key: string, delta: number) {
     setCart((prev) => {
-      const next = Math.min(MAX_QUANTITY, Math.max(0, (prev[itemId] ?? 0) + delta));
-      const updated = { ...prev, [itemId]: next };
-      if (next === 0) delete updated[itemId];
+      const next = Math.min(MAX_QUANTITY, Math.max(0, (prev[key] ?? 0) + delta));
+      const updated = { ...prev, [key]: next };
+      if (next === 0) delete updated[key];
       return updated;
     });
   }
 
   const cartLines = useMemo(
     () =>
-      items
-        .filter((item) => (cart[item.id] ?? 0) > 0)
-        .map((item) => ({ item, quantity: cart[item.id] })),
+      items.flatMap((item) =>
+        choicesFor(item)
+          .map((option) => ({ item, option, quantity: cart[cartKey(item.id, option)] ?? 0 }))
+          .filter((line) => line.quantity > 0)
+      ),
     [items, cart]
   );
   const cartCount = cartLines.reduce((sum, line) => sum + line.quantity, 0);
@@ -117,7 +137,7 @@ export default function KioskMenuPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: trimmedName,
-          items: cartLines.map(({ item, quantity }) => ({ menu_item_id: item.id, quantity })),
+          items: cartLines.map(({ item, option, quantity }) => ({ menu_item_id: item.id, option, quantity })),
         }),
       });
 
@@ -176,9 +196,11 @@ export default function KioskMenuPage() {
 
   const categories = Array.from(new Set(items.map((i) => i.category || "Menu")));
 
+  // Landscape: categories sit side by side (Drinks | Food) so the whole menu fits
+  // on screen without scrolling. Portrait: categories stack, items in two columns.
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-8 pt-10 pb-36">
-      <header className="flex flex-col gap-3">
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-8 pt-10 pb-36 landscape:gap-5 landscape:pt-6 landscape:pb-28">
+      <header className="flex flex-col gap-3 landscape:flex-row landscape:items-end landscape:gap-6">
         <h1>
           <Image
             src="/cafe-205-logo.svg"
@@ -186,63 +208,33 @@ export default function KioskMenuPage() {
             width={96}
             height={91}
             preload
-            className="h-24 w-auto"
+            className="h-24 w-auto landscape:h-16"
           />
         </h1>
         <p className="text-lg text-muted">Tap what you&apos;d like, then place your order.</p>
       </header>
 
-      <section className="flex flex-col gap-8">
+      <section
+        className="flex flex-col gap-8 landscape:grid landscape:grid-cols-[repeat(var(--columns),minmax(0,1fr))] landscape:items-start landscape:gap-6"
+        style={{ "--columns": Math.max(1, Math.min(categories.length, 3)) } as React.CSSProperties}
+      >
         {categories.map((category) => (
           <div key={category} className="flex flex-col gap-3">
             <h2 className="text-base font-semibold tracking-wide text-muted uppercase">
               {category}
             </h2>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 landscape:grid-cols-1">
               {items
                 .filter((i) => (i.category || "Menu") === category)
-                .map((item) => {
-                  const quantity = cart[item.id] ?? 0;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`flex min-h-24 items-center justify-between gap-3 rounded-xl border-2 bg-white px-5 py-4 transition-colors ${
-                        quantity > 0 ? "border-accent" : "border-border"
-                      }`}
-                    >
-                      <button
-                        onClick={() => updateCartQuantity(item.id, 1)}
-                        className="min-w-0 flex-1 self-stretch text-left"
-                      >
-                        <p className="text-xl font-medium">{item.name}</p>
-                        {item.description && (
-                          <p className="mt-1 text-base text-muted">{item.description}</p>
-                        )}
-                      </button>
-                      <div className="flex shrink-0 items-center gap-3">
-                        {quantity > 0 && (
-                          <>
-                            <button
-                              onClick={() => updateCartQuantity(item.id, -1)}
-                              aria-label={`Remove one ${item.name}`}
-                              className="h-12 w-12 rounded-full border border-border bg-white text-2xl active:bg-border-soft"
-                            >
-                              &minus;
-                            </button>
-                            <span className="w-6 text-center text-xl font-semibold">{quantity}</span>
-                          </>
-                        )}
-                        <button
-                          onClick={() => updateCartQuantity(item.id, 1)}
-                          aria-label={`Add one ${item.name}`}
-                          className="h-12 w-12 rounded-full bg-accent text-2xl text-accent-foreground active:bg-accent-hover"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                .map((item) => (
+                  <MenuItemCard
+                    key={item.id}
+                    item={item}
+                    quantityFor={(option) => cart[cartKey(item.id, option)] ?? 0}
+                    onChange={(option, delta) => updateCartQuantity(cartKey(item.id, option), delta)}
+                    onPickOption={() => setPickingFor(item)}
+                  />
+                ))}
             </div>
           </div>
         ))}
@@ -278,6 +270,43 @@ export default function KioskMenuPage() {
         </div>
       )}
 
+      {pickingFor && step === "menu" && (
+        <div
+          className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 px-6"
+          onClick={() => setPickingFor(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-md flex-col gap-5 rounded-2xl bg-background p-8 shadow-xl"
+          >
+            <div>
+              <h2 className="text-2xl font-semibold">{pickingFor.name}</h2>
+              <p className="mt-1 text-lg text-muted">How would you like it?</p>
+            </div>
+            <div className={`grid gap-3 ${pickingFor.options.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+              {pickingFor.options.map((option) => (
+                <button
+                  key={option}
+                  onClick={() => {
+                    updateCartQuantity(cartKey(pickingFor.id, option), 1);
+                    setPickingFor(null);
+                  }}
+                  className="h-24 rounded-xl bg-accent text-2xl font-semibold text-accent-foreground capitalize active:bg-accent-hover"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setPickingFor(null)}
+              className="rounded-xl border border-border bg-white px-4 py-3 text-lg active:bg-border-soft"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {step === "name" && (
         <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 px-6">
           <form
@@ -286,9 +315,12 @@ export default function KioskMenuPage() {
           >
             <h2 className="text-2xl font-semibold">Your order</h2>
             <ul className="flex flex-col gap-1 text-lg">
-              {cartLines.map(({ item, quantity }) => (
-                <li key={item.id} className="flex justify-between gap-4">
-                  <span>{item.name}</span>
+              {cartLines.map(({ item, option, quantity }) => (
+                <li key={cartKey(item.id, option)} className="flex justify-between gap-4">
+                  <span>
+                    {item.name}
+                    {option && <span className="text-muted"> ({option})</span>}
+                  </span>
                   <span className="text-muted">&times;{quantity}</span>
                 </li>
               ))}
@@ -330,5 +362,116 @@ export default function KioskMenuPage() {
         </div>
       )}
     </main>
+  );
+}
+
+function MenuItemCard({
+  item,
+  quantityFor,
+  onChange,
+  onPickOption,
+}: {
+  item: PublicMenuItem;
+  quantityFor: (option: string | null) => number;
+  onChange: (option: string | null, delta: number) => void;
+  onPickOption: () => void; // opens the iced/hot popup for items with options
+}) {
+  const pickOne = item.options.length >= 2;
+  const fixedOption = pickOne ? null : (item.options[0] ?? null);
+  const total = choicesFor(item).reduce((sum, option) => sum + quantityFor(option), 0);
+  const add = () => (pickOne ? onPickOption() : onChange(fixedOption, 1));
+
+  const title = (
+    <>
+      <p className="flex flex-wrap items-center gap-2 text-xl font-medium">
+        {item.name}
+        {fixedOption && (
+          <span className="rounded-full bg-border-soft px-2.5 py-0.5 text-sm font-medium tracking-wide text-muted uppercase">
+            {fixedOption}
+          </span>
+        )}
+      </p>
+      {item.description && <p className="mt-1 text-base text-muted">{item.description}</p>}
+    </>
+  );
+
+  return (
+    <div
+      className={`flex min-h-20 items-center justify-between gap-3 rounded-xl border-2 bg-white px-5 py-3 transition-colors ${
+        total > 0 ? "border-accent" : "border-border"
+      }`}
+    >
+      <button onClick={add} className="min-w-0 flex-1 self-stretch text-left">
+        {title}
+      </button>
+      {pickOne ? (
+        <div className="flex shrink-0 items-center gap-2">
+          {/* One tag per chosen option, e.g. "Iced 1 −"; tapping it removes one. */}
+          {item.options
+            .filter((option) => quantityFor(option) > 0)
+            .map((option) => (
+              <button
+                key={option}
+                onClick={() => onChange(option, -1)}
+                aria-label={`Remove one ${option} ${item.name}`}
+                className="flex h-10 items-center gap-1.5 rounded-full border border-accent bg-background pr-2 pl-3 text-base capitalize active:bg-border-soft"
+              >
+                {option}
+                <span className="font-semibold">{quantityFor(option)}</span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-muted">
+                  &minus;
+                </span>
+              </button>
+            ))}
+          <button
+            onClick={onPickOption}
+            aria-label={`Add ${item.name}`}
+            className="h-12 w-12 rounded-full bg-accent text-2xl text-accent-foreground active:bg-accent-hover"
+          >
+            +
+          </button>
+        </div>
+      ) : (
+        <Stepper
+          label={item.name}
+          quantity={quantityFor(fixedOption)}
+          onChange={(delta) => onChange(fixedOption, delta)}
+        />
+      )}
+    </div>
+  );
+}
+
+function Stepper({
+  label,
+  quantity,
+  onChange,
+}: {
+  label: string;
+  quantity: number;
+  onChange: (delta: number) => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-3">
+      {quantity > 0 && (
+        <>
+          <button
+            onClick={() => onChange(-1)}
+            aria-label={`Remove one ${label}`}
+            className="h-12 w-12 rounded-full border border-border bg-white text-2xl active:bg-border-soft"
+          >
+            &minus;
+          </button>
+          <span className="w-6 text-center text-xl font-semibold">{quantity}</span>
+        </>
+      )}
+      <button
+        onClick={() => onChange(1)}
+        aria-label={`Add one ${label}`}
+        className="h-12 w-12 rounded-full bg-accent text-2xl text-accent-foreground active:bg-accent-hover"
+      >
+        +
+      </button>
+    </div>
   );
 }

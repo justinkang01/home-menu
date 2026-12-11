@@ -2,14 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { supabaseClient } from "@/lib/supabaseClient";
 import type { Menu, MenuItem, Order, OrderStatus } from "@/lib/types";
+import { MenuLoader } from "./MenuLoader";
 
 type Snapshot = {
   menu: Menu;
   items: MenuItem[];
   orders: Order[];
+  ipadBaseUrls: string[]; // this computer's addresses on the Wi-Fi, best first
 };
+
+const ORDER_POLL_MS = 2000;
 
 const STATUS_FLOW: OrderStatus[] = ["pending", "preparing", "served"];
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -29,12 +32,17 @@ export default function AdminPage() {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  const [editOptions, setEditOptions] = useState(""); // comma-separated, e.g. "iced, hot"
+  const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const guestUrl = useMemo(() => {
-    if (!snapshot || typeof window === "undefined") return "";
-    return `${window.location.origin}/m/${snapshot.menu.guest_slug}`;
+  // Links the iPad can open: this computer's Wi-Fi addresses, not "localhost".
+  const ipadUrls = useMemo(() => {
+    if (!snapshot || typeof window === "undefined") return [];
+    const bases = snapshot.ipadBaseUrls.length > 0 ? snapshot.ipadBaseUrls : [window.location.origin];
+    return bases.map((base) => `${base}/m/${snapshot.menu.guest_slug}`);
   }, [snapshot]);
+  const guestUrl = ipadUrls[0] ?? "";
 
   const loadSnapshot = useCallback(async () => {
     const res = await fetch(`/api/admin/${adminToken}`);
@@ -51,38 +59,13 @@ export default function AdminPage() {
     loadSnapshot();
   }, [loadSnapshot]);
 
+  // New orders from the iPad show up within a couple of seconds.
   useEffect(() => {
-    const menuId = snapshot?.menu.id;
-    if (!menuId) return;
-
-    const channel = supabaseClient
-      .channel(`admin-orders-${menuId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "orders", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "orders" },
-        () => loadSnapshot()
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "order_items", filter: `menu_id=eq.${menuId}` },
-        () => loadSnapshot()
-      )
-      .subscribe();
-
-    return () => {
-      supabaseClient.removeChannel(channel);
-    };
-  }, [snapshot?.menu.id, loadSnapshot]);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadSnapshot();
+    }, ORDER_POLL_MS);
+    return () => clearInterval(interval);
+  }, [loadSnapshot]);
 
   async function handleAddItem(e: React.FormEvent) {
     e.preventDefault();
@@ -120,6 +103,8 @@ export default function AdminPage() {
     setEditingItemId(item.id);
     setEditName(item.name);
     setEditCategory(item.category ?? "");
+    setEditOptions(item.options.join(", "));
+    setEditError(null);
   }
 
   function cancelEditItem() {
@@ -130,17 +115,28 @@ export default function AdminPage() {
     if (savingEdit || !editName.trim()) return;
     const trimmedName = editName.trim();
     const trimmedCategory = editCategory.trim();
-    if (trimmedName === item.name && trimmedCategory === (item.category ?? "")) {
+    const options = editOptions.split(",").map((o) => o.trim()).filter(Boolean);
+    if (
+      trimmedName === item.name &&
+      trimmedCategory === (item.category ?? "") &&
+      options.join(",") === item.options.join(",")
+    ) {
       setEditingItemId(null);
       return;
     }
     setSavingEdit(true);
+    setEditError(null);
     try {
-      await fetch(`/api/admin/${adminToken}/items/${item.id}`, {
+      const res = await fetch(`/api/admin/${adminToken}/items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmedName, category: trimmedCategory }),
+        body: JSON.stringify({ name: trimmedName, category: trimmedCategory, options }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setEditError(data.error ?? "Couldn't save that item.");
+        return;
+      }
       setEditingItemId(null);
       await loadSnapshot();
     } finally {
@@ -207,7 +203,14 @@ export default function AdminPage() {
           </a>
         </div>
         <p className="text-xs text-muted">
-          Open this link in Safari on the iPad, then Share &rarr; Add to Home Screen to run it full-screen.
+          With the iPad on the same Wi-Fi, open this link in Safari, then Share &rarr; Add to Home Screen to run it
+          full-screen.
+          {ipadUrls.length > 1 && (
+            <>
+              {" "}
+              If it doesn&apos;t load, try <code className="rounded bg-border-soft px-1">{ipadUrls[1]}</code>
+            </>
+          )}
         </p>
       </header>
 
@@ -256,16 +259,15 @@ export default function AdminPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Menu items</h2>
 
+        <MenuLoader adminToken={adminToken} currentItems={snapshot.items} onLoaded={loadSnapshot} />
         <div className="flex flex-col gap-2">
           {snapshot.items.length === 0 && (
             <p className="text-sm text-muted">No items yet. Add your first one below.</p>
           )}
           {snapshot.items.map((item) =>
             editingItemId === item.id ? (
-              <div
-                key={item.id}
-                className="flex items-center gap-2 rounded-md border border-border px-3 py-2"
-              >
+              <div key={item.id} className="flex flex-col gap-1 rounded-md border border-border px-3 py-2">
+              <div className="flex items-center gap-2">
                 <input
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
@@ -280,6 +282,14 @@ export default function AdminPage() {
                   placeholder="Category"
                   className="w-24 shrink-0 rounded-md border border-border bg-white px-2 py-1 text-base"
                 />
+                <input
+                  value={editOptions}
+                  onChange={(e) => setEditOptions(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveEditItem(item)}
+                  placeholder="Options: iced, hot"
+                  aria-label="Options"
+                  className="w-36 shrink-0 rounded-md border border-border bg-white px-2 py-1 text-base"
+                />
                 <div className="flex shrink-0 items-center gap-3 text-sm">
                   <button
                     onClick={() => saveEditItem(item)}
@@ -293,6 +303,8 @@ export default function AdminPage() {
                   </button>
                 </div>
               </div>
+              {editError && <p className="text-xs text-danger">{editError}</p>}
+              </div>
             ) : (
               <div
                 key={item.id}
@@ -302,7 +314,11 @@ export default function AdminPage() {
                   <p className={`text-sm font-medium ${!item.is_available ? "text-muted line-through" : ""}`}>
                     {item.name}
                   </p>
-                  {item.category && <p className="text-xs text-muted">{item.category}</p>}
+                  {(item.category || item.options.length > 0) && (
+                    <p className="text-xs text-muted">
+                      {[item.category, item.options.join(" / ")].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-3 text-sm">
                   <button onClick={() => startEditItem(item)} className="text-link hover:text-link-hover hover:underline">
@@ -367,6 +383,7 @@ function OrderCard({
         {order.order_items.map((oi) => (
           <li key={oi.id}>
             {oi.quantity}&times; {oi.item_name}
+            {oi.option && <span className="font-medium"> ({oi.option})</span>}
           </li>
         ))}
       </ul>
