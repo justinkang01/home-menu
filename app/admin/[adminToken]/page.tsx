@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { QRCodeSVG } from "qrcode.react";
 import { supabaseClient } from "@/lib/supabaseClient";
 import type { Menu, MenuItem, Order, OrderStatus } from "@/lib/types";
 
@@ -66,6 +65,11 @@ export default function AdminPage() {
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "orders", filter: `menu_id=eq.${menuId}` },
+        () => loadSnapshot()
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "orders" },
         () => loadSnapshot()
       )
       .on(
@@ -185,23 +189,26 @@ export default function AdminPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold">{snapshot.menu.name}</h1>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted">Guest link:</span>
-            <code className="rounded bg-border-soft px-2 py-1">{guestUrl}</code>
-            <button onClick={copyGuestLink} className="text-link hover:text-link-hover hover:underline">
-              Copy
-            </button>
-          </div>
+      <header className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold">{snapshot.menu.name}</h1>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">iPad ordering link:</span>
+          <code className="rounded bg-border-soft px-2 py-1">{guestUrl}</code>
+          <button onClick={copyGuestLink} className="text-link hover:text-link-hover hover:underline">
+            Copy
+          </button>
+          <a
+            href={guestUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-link hover:text-link-hover hover:underline"
+          >
+            Open
+          </a>
         </div>
-        {guestUrl && (
-          <div className="flex flex-col items-center gap-1 self-center sm:self-auto">
-            <QRCodeSVG value={guestUrl} size={112} />
-            <span className="text-xs text-muted">Scan to order</span>
-          </div>
-        )}
+        <p className="text-xs text-muted">
+          Open this link in Safari on the iPad, then Share &rarr; Add to Home Screen to run it full-screen.
+        </p>
       </header>
 
       <section className="flex flex-col gap-3">

@@ -1,24 +1,28 @@
 # home-menu
 
-A simple menu + order tracker for home cafes. One person hosts, everyone else orders.
+A simple menu + order tracker for home cafes. Guests order on a shared iPad at the counter; the host watches orders come in on a laptop.
 
 ## How it works
 
-- **Host** creates a menu and gets a private admin link to manage items and watch orders come in live.
-- **Guests** open a public link (or scan the QR code shown on the admin dashboard), enter their name once, browse the menu, and place orders. No accounts, no passwords, no payments — this just tracks who ordered what.
-- Orders flow `pending` → `preparing` → `served`. Both the host and each guest see status updates live (via Supabase Realtime), no need to refresh.
-- Guests can come back and order more anytime — their browser remembers who they are for that specific menu.
+- **Host** creates a menu and gets a private admin link to manage items and watch orders come in live (via Supabase Realtime), no need to refresh.
+- **Ordering iPad** stays open on the menu's ordering link (`/m/<slug>`, shown on the admin dashboard). A guest taps items, taps **Place order**, types their name, and sends it. A confirmation shows for 6 seconds, then the iPad resets to the menu for the next guest. No accounts, no passwords, no payments — this just tracks who ordered what.
+- Orders flow `pending` → `preparing` → `served` on the host's dashboard.
+- Items marked 86'd on the dashboard disappear from the iPad the next time it returns to the menu.
 
-Built for a small scale: works great for a home cafe with up to ~50 guests on a single menu.
+### Setting up the iPad
+
+1. Open the ordering link in Safari on the iPad.
+2. Share → **Add to Home Screen**, then launch it from the home screen icon — it runs full-screen without Safari's address bar.
+3. Optional: turn on **Guided Access** (Settings → Accessibility → Guided Access) and triple-click the top button to lock the iPad to the ordering screen.
+
+Built for a small scale: one menu, one ordering iPad, a steady stream of orders.
 
 ## Tech stack
 
 - [Next.js](https://nextjs.org) (App Router, TypeScript) — one app for both the host and guest UI, plus API routes
 - [Supabase](https://supabase.com) — Postgres for storage, Realtime for live order updates
 - [Tailwind CSS](https://tailwindcss.com) for styling
-- [`qrcode.react`](https://github.com/rosskevin/qrcode.react) for the guest-link QR code
-
-There's no traditional accounts/auth system: the host is identified by a secret admin-token URL, and guests by a client-held id stored in `localStorage`. See `supabase/schema.sql` for the full data model and RLS setup.
+There's no traditional accounts/auth system: the host is identified by a secret admin-token URL, and each order simply carries the name typed in at checkout (a `guests` row is created per order). See `supabase/schema.sql` for the full data model and RLS setup — no schema changes are needed for the iPad flow.
 
 ## Local setup
 
