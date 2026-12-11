@@ -203,8 +203,7 @@ export default function AdminPage() {
           </a>
         </div>
         <p className="text-xs text-muted">
-          With the iPad on the same Wi-Fi, open this link in Safari, then Share &rarr; Add to Home Screen to run it
-          full-screen.
+          {`${snapshot.ipadBaseUrls.length > 0 ? "With the iPad on the same Wi-Fi, open" : "Open"} this link in Safari on the iPad, then Share → Add to Home Screen to run it full-screen.`}
           {ipadUrls.length > 1 && (
             <>
               {" "}

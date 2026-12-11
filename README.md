@@ -76,6 +76,16 @@ You can also change an item's options from the dashboard: **Edit**, then type th
 
 There's no accounts/auth system: the host is identified by a secret admin-token URL, and each order carries the name typed in at checkout. Anyone on the same Wi-Fi can reach the ordering page, so keep the admin link private.
 
+## Hosting on Railway instead
+
+The same app can run on [Railway](https://railway.app) so the laptop doesn't need to be on (the iPad then needs internet). SQLite keeps working as long as the database file lives on a Railway volume:
+
+1. Add a **Volume** to the service with mount path `/data`.
+2. Add the variable `DATABASE_PATH` with the value `/data/home-menu.db`.
+3. Deploy. Railway runs `npm run build` and `npm start`; the database is created on the volume on first run and survives redeploys.
+
+On Railway, the dashboard's iPad link uses the Railway web address. Services with a volume can't run replicas and have a brief downtime on each redeploy, so avoid deploying during service. Turn off app sleeping if it's enabled.
+
 ## Development
 
 ```bash
