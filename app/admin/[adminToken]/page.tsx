@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabaseClient } from "@/lib/supabaseClient";
 import type { Menu, MenuItem, Order, OrderStatus } from "@/lib/types";
+import { MenuLoader } from "./MenuLoader";
 
 type Snapshot = {
   menu: Menu;
@@ -256,6 +257,7 @@ export default function AdminPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Menu items</h2>
 
+        <MenuLoader adminToken={adminToken} currentItems={snapshot.items} onLoaded={loadSnapshot} />
         <div className="flex flex-col gap-2">
           {snapshot.items.length === 0 && (
             <p className="text-sm text-muted">No items yet. Add your first one below.</p>

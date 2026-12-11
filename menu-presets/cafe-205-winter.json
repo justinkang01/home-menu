@@ -1,0 +1,13 @@
+{
+  "name": "cafe 205 — winter",
+  "items": [
+    { "name": "P.O.T.M.", "category": "Drinks", "description": "landrace · ethiopia · washed" },
+    { "name": "First Snow", "category": "Drinks", "description": "milk punch · marshmallow · jasmine" },
+    { "name": "Americano", "category": "Drinks", "description": "iced | hot" },
+    { "name": "Latte", "category": "Drinks", "description": "iced | hot" },
+    { "name": "Hot Chocolate", "category": "Drinks" },
+    { "name": "Gumbo", "category": "Food" },
+    { "name": "Goguma Financier", "category": "Food" },
+    { "name": "Matcha Chocolate Cookie", "category": "Food" }
+  ]
+}

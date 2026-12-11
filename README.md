@@ -15,6 +15,29 @@ A simple menu + order tracker for home cafes. Guests order on a shared iPad at t
 2. Share → **Add to Home Screen**, then launch it from the home screen icon — it runs full-screen without Safari's address bar.
 3. Optional: turn on **Guided Access** (Settings → Accessibility → Guided Access) and triple-click the top button to lock the iPad to the ordering screen.
 
+### Loading a menu from JSON
+
+The **Menu items** section of the admin dashboard can replace the whole menu in one step:
+
+- **Presets:** every `menu-presets/*.json` file in this repo shows up in the dropdown. Add or edit a file, deploy, and pick it.
+- **Upload JSON file:** load a file straight from your computer without committing it.
+- **Download current as JSON:** saves the current items as a file — an easy starting point for a new preset.
+
+Loading replaces all current items (past orders keep their item names). The iPad picks up the new menu within 30 seconds.
+
+```json
+{
+  "name": "cafe 205 — winter",
+  "items": [
+    { "name": "First Snow", "category": "Drinks", "description": "milk punch · marshmallow · jasmine" },
+    { "name": "Americano", "category": "Drinks", "description": "iced | hot" },
+    { "name": "Gumbo", "category": "Food", "available": false }
+  ]
+}
+```
+
+Only `name` is required per item. Items appear in the order listed; `"available": false` loads an item as 86'd.
+
 Built for a small scale: one menu, one ordering iPad, a steady stream of orders.
 
 ## Tech stack

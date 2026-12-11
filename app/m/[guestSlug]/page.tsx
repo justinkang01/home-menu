@@ -17,6 +17,7 @@ type Step = "menu" | "name" | "done";
 
 const RESET_SECONDS = 6;
 const MAX_QUANTITY = 20;
+const MENU_REFRESH_MS = 30_000;
 
 // Kiosk-style ordering page, meant to stay open on a shared iPad at the counter.
 // Flow: pick items -> enter name -> confirmation -> back to the menu after 6s.
@@ -60,6 +61,15 @@ export default function KioskMenuPage() {
   useEffect(() => {
     loadMenu();
   }, [loadMenu]);
+
+  // Keep an idle iPad in sync when the host loads a new menu or 86's an item.
+  useEffect(() => {
+    if (step !== "menu") return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadMenu();
+    }, MENU_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [step, loadMenu]);
 
   const resetForNextGuest = useCallback(() => {
     setCart({});
