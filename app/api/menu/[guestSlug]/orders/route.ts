@@ -15,6 +15,7 @@ export async function POST(
   const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_NAME_LENGTH) : "";
   const requestedItems = (Array.isArray(body.items) ? body.items : []) as {
     menu_item_id: string;
+    option?: unknown;
     quantity: number;
   }[];
 
@@ -30,18 +31,19 @@ export async function POST(
     return NextResponse.json({ error: "Menu not found" }, { status: 404 });
   }
 
-  const order = createOrder(
+  const result = createOrder(
     menu.id,
     name,
     requestedItems.map((i) => ({
       menu_item_id: String(i.menu_item_id),
+      option: typeof i.option === "string" ? i.option : null,
       quantity: Math.min(MAX_QUANTITY, Math.max(1, Math.floor(i.quantity) || 1)),
     }))
   );
 
-  if (!order) {
-    return NextResponse.json({ error: "No valid items in order" }, { status: 400 });
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: 400 });
   }
 
-  return NextResponse.json({ order });
+  return NextResponse.json({ order: result.order });
 }

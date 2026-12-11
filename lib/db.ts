@@ -25,6 +25,7 @@ create table if not exists menu_items (
   category     text,
   name         text not null,
   description  text,
+  options      text,                  -- JSON list, e.g. ["iced","hot"]
   is_available integer not null default 1,
   sort_order   integer not null default 0,
   created_at   text not null
@@ -47,6 +48,7 @@ create table if not exists order_items (
   order_id     text not null references orders(id) on delete cascade,
   menu_item_id text references menu_items(id) on delete set null,
   item_name    text not null,         -- copy of the name, survives menu changes
+  option       text,                  -- chosen option, e.g. 'iced'
   quantity     integer not null default 1 check (quantity > 0),
   created_at   text not null
 );
@@ -63,16 +65,36 @@ function db(): Database.Database {
     conn.pragma("journal_mode = WAL");
     conn.pragma("foreign_keys = ON");
     conn.exec(SCHEMA);
+    addMissingColumns(conn);
     globalForDb.homeMenuDb = conn;
   }
   return globalForDb.homeMenuDb;
 }
 
+// Upgrades database files created before a column existed.
+function addMissingColumns(conn: Database.Database) {
+  const added: [table: string, column: string, type: string][] = [
+    ["menu_items", "options", "text"],
+    ["order_items", "option", "text"],
+  ];
+  for (const [table, column, type] of added) {
+    const columns = conn.prepare(`pragma table_info(${table})`).all() as { name: string }[];
+    if (!columns.some((c) => c.name === column)) {
+      conn.exec(`alter table ${table} add column ${column} ${type}`);
+    }
+  }
+}
+
 const now = () => new Date().toISOString();
 const newId = () => crypto.randomUUID();
 
-type MenuItemRow = Omit<MenuItem, "is_available"> & { is_available: number };
-const toMenuItem = (row: MenuItemRow): MenuItem => ({ ...row, is_available: row.is_available === 1 });
+type MenuItemRow = Omit<MenuItem, "is_available" | "options"> & { is_available: number; options: string | null };
+const toMenuItem = (row: MenuItemRow): MenuItem => ({
+  ...row,
+  options: row.options ? (JSON.parse(row.options) as string[]) : [],
+  is_available: row.is_available === 1,
+});
+const optionsJson = (options: string[]) => (options.length > 0 ? JSON.stringify(options) : null);
 
 // ---- Menus ----
 
@@ -98,7 +120,7 @@ export function createMenu(name: string, items: { name: string; category: string
       .run(menu.id, menu.admin_token, menu.guest_slug, menu.name, menu.created_at);
     insertItems(
       menu.id,
-      items.map((i) => ({ ...i, description: null, is_available: true }))
+      items.map((i) => ({ ...i, description: null, options: [], is_available: true }))
     );
   })();
   return menu;
@@ -118,19 +140,29 @@ export function listMenuItems(menuId: string, { availableOnly = false } = {}): M
 
 function insertItems(menuId: string, items: MenuJsonItem[], startOrder = 0): number {
   const insert = db().prepare(
-    `insert into menu_items (id, menu_id, category, name, description, is_available, sort_order, created_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?)`
+    `insert into menu_items (id, menu_id, category, name, description, options, is_available, sort_order, created_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const createdAt = now();
   items.forEach((item, index) =>
-    insert.run(newId(), menuId, item.category, item.name, item.description, item.is_available ? 1 : 0, startOrder + index, createdAt)
+    insert.run(
+      newId(),
+      menuId,
+      item.category,
+      item.name,
+      item.description,
+      optionsJson(item.options),
+      item.is_available ? 1 : 0,
+      startOrder + index,
+      createdAt
+    )
   );
   return items.length;
 }
 
 export function addMenuItem(
   menuId: string,
-  item: { name: string; category: string | null; description: string | null }
+  item: { name: string; category: string | null; description: string | null; options?: string[] }
 ): MenuItem {
   const { next } = db()
     .prepare("select coalesce(max(sort_order) + 1, 0) as next from menu_items where menu_id = ?")
@@ -138,21 +170,23 @@ export function addMenuItem(
   const id = newId();
   db()
     .prepare(
-      `insert into menu_items (id, menu_id, category, name, description, is_available, sort_order, created_at)
-       values (?, ?, ?, ?, ?, 1, ?, ?)`
+      `insert into menu_items (id, menu_id, category, name, description, options, is_available, sort_order, created_at)
+       values (?, ?, ?, ?, ?, ?, 1, ?, ?)`
     )
-    .run(id, menuId, item.category, item.name, item.description, next, now());
+    .run(id, menuId, item.category, item.name, item.description, optionsJson(item.options ?? []), next, now());
   return toMenuItem(db().prepare("select * from menu_items where id = ?").get(id) as MenuItemRow);
 }
 
 export function updateMenuItem(
   menuId: string,
   itemId: string,
-  updates: Partial<Pick<MenuItem, "name" | "category" | "description" | "is_available" | "sort_order">>
+  updates: Partial<Pick<MenuItem, "name" | "category" | "description" | "options" | "is_available" | "sort_order">>
 ): MenuItem | null {
   const columns = Object.keys(updates) as (keyof typeof updates)[];
   if (columns.length > 0) {
-    const values = columns.map((c) => (c === "is_available" ? (updates[c] ? 1 : 0) : updates[c]));
+    const values = columns.map((c) =>
+      c === "is_available" ? (updates[c] ? 1 : 0) : c === "options" ? optionsJson(updates.options!) : updates[c]
+    );
     db()
       .prepare(`update menu_items set ${columns.map((c) => `${c} = ?`).join(", ")} where id = ? and menu_id = ?`)
       .run(...values, itemId, menuId);
@@ -207,16 +241,33 @@ function getOrder(menuId: string, orderId: string): Order | null {
   return { ...order, order_items: items };
 }
 
-// Creates the order from items that are on this menu and available.
-// Returns null if none of the requested items qualify.
+// Works out which option a line is ordered with. Items with one option always
+// get it; items with several need one of them picked; others get none.
+function resolveOption(item: MenuItem, requested: string | null): string | null | undefined {
+  if (item.options.length === 0) return null;
+  if (item.options.length === 1) return item.options[0];
+  return item.options.find((o) => o.toLowerCase() === requested?.trim().toLowerCase()); // undefined = invalid
+}
+
+// Creates the order from items that are on this menu and available. Items that
+// were 86'd in the meantime are skipped; a missing or unknown option is an error.
 export function createOrder(
   menuId: string,
   guestName: string,
-  lines: { menu_item_id: string; quantity: number }[]
-): Order | null {
+  lines: { menu_item_id: string; option: string | null; quantity: number }[]
+): { order: Order } | { error: string } {
   const available = new Map(listMenuItems(menuId, { availableOnly: true }).map((i) => [i.id, i]));
-  const validLines = lines.filter((l) => available.has(l.menu_item_id));
-  if (validLines.length === 0) return null;
+  const validLines: { item: MenuItem; option: string | null; quantity: number }[] = [];
+  for (const line of lines) {
+    const item = available.get(line.menu_item_id);
+    if (!item) continue;
+    const option = resolveOption(item, line.option);
+    if (option === undefined) {
+      return { error: `Choose ${item.options.join(" or ")} for ${item.name}` };
+    }
+    validLines.push({ item, option, quantity: line.quantity });
+  }
+  if (validLines.length === 0) return { error: "No valid items in order" };
 
   const orderId = newId();
   const createdAt = now();
@@ -228,14 +279,14 @@ export function createOrder(
       )
       .run(orderId, menuId, guestName, createdAt, createdAt);
     const insertLine = db().prepare(
-      `insert into order_items (id, order_id, menu_item_id, item_name, quantity, created_at)
-       values (?, ?, ?, ?, ?, ?)`
+      `insert into order_items (id, order_id, menu_item_id, item_name, option, quantity, created_at)
+       values (?, ?, ?, ?, ?, ?, ?)`
     );
     for (const line of validLines) {
-      insertLine.run(newId(), orderId, line.menu_item_id, available.get(line.menu_item_id)!.name, line.quantity, createdAt);
+      insertLine.run(newId(), orderId, line.item.id, line.item.name, line.option, line.quantity, createdAt);
     }
   })();
-  return getOrder(menuId, orderId);
+  return { order: getOrder(menuId, orderId)! };
 }
 
 export function setOrderStatus(menuId: string, orderId: string, status: OrderStatus): Order | null {

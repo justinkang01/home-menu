@@ -13,11 +13,12 @@ export async function GET(
   }
 
   const items = listMenuItems(menu.id, { availableOnly: true }).map(
-    ({ id, name, category, description, is_available, sort_order }) => ({
+    ({ id, name, category, description, options, is_available, sort_order }) => ({
       id,
       name,
       category,
       description,
+      options,
       is_available,
       sort_order,
     })

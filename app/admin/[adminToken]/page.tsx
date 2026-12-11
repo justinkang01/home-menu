@@ -32,6 +32,8 @@ export default function AdminPage() {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  const [editOptions, setEditOptions] = useState(""); // comma-separated, e.g. "iced, hot"
+  const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Links the iPad can open: this computer's Wi-Fi addresses, not "localhost".
@@ -101,6 +103,8 @@ export default function AdminPage() {
     setEditingItemId(item.id);
     setEditName(item.name);
     setEditCategory(item.category ?? "");
+    setEditOptions(item.options.join(", "));
+    setEditError(null);
   }
 
   function cancelEditItem() {
@@ -111,17 +115,28 @@ export default function AdminPage() {
     if (savingEdit || !editName.trim()) return;
     const trimmedName = editName.trim();
     const trimmedCategory = editCategory.trim();
-    if (trimmedName === item.name && trimmedCategory === (item.category ?? "")) {
+    const options = editOptions.split(",").map((o) => o.trim()).filter(Boolean);
+    if (
+      trimmedName === item.name &&
+      trimmedCategory === (item.category ?? "") &&
+      options.join(",") === item.options.join(",")
+    ) {
       setEditingItemId(null);
       return;
     }
     setSavingEdit(true);
+    setEditError(null);
     try {
-      await fetch(`/api/admin/${adminToken}/items/${item.id}`, {
+      const res = await fetch(`/api/admin/${adminToken}/items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmedName, category: trimmedCategory }),
+        body: JSON.stringify({ name: trimmedName, category: trimmedCategory, options }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setEditError(data.error ?? "Couldn't save that item.");
+        return;
+      }
       setEditingItemId(null);
       await loadSnapshot();
     } finally {
@@ -251,10 +266,8 @@ export default function AdminPage() {
           )}
           {snapshot.items.map((item) =>
             editingItemId === item.id ? (
-              <div
-                key={item.id}
-                className="flex items-center gap-2 rounded-md border border-border px-3 py-2"
-              >
+              <div key={item.id} className="flex flex-col gap-1 rounded-md border border-border px-3 py-2">
+              <div className="flex items-center gap-2">
                 <input
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
@@ -269,6 +282,14 @@ export default function AdminPage() {
                   placeholder="Category"
                   className="w-24 shrink-0 rounded-md border border-border bg-white px-2 py-1 text-base"
                 />
+                <input
+                  value={editOptions}
+                  onChange={(e) => setEditOptions(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveEditItem(item)}
+                  placeholder="Options: iced, hot"
+                  aria-label="Options"
+                  className="w-36 shrink-0 rounded-md border border-border bg-white px-2 py-1 text-base"
+                />
                 <div className="flex shrink-0 items-center gap-3 text-sm">
                   <button
                     onClick={() => saveEditItem(item)}
@@ -282,6 +303,8 @@ export default function AdminPage() {
                   </button>
                 </div>
               </div>
+              {editError && <p className="text-xs text-danger">{editError}</p>}
+              </div>
             ) : (
               <div
                 key={item.id}
@@ -291,7 +314,11 @@ export default function AdminPage() {
                   <p className={`text-sm font-medium ${!item.is_available ? "text-muted line-through" : ""}`}>
                     {item.name}
                   </p>
-                  {item.category && <p className="text-xs text-muted">{item.category}</p>}
+                  {(item.category || item.options.length > 0) && (
+                    <p className="text-xs text-muted">
+                      {[item.category, item.options.join(" / ")].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-3 text-sm">
                   <button onClick={() => startEditItem(item)} className="text-link hover:text-link-hover hover:underline">
@@ -356,6 +383,7 @@ function OrderCard({
         {order.order_items.map((oi) => (
           <li key={oi.id}>
             {oi.quantity}&times; {oi.item_name}
+            {oi.option && <span className="font-medium"> ({oi.option})</span>}
           </li>
         ))}
       </ul>

@@ -89,6 +89,7 @@ export function MenuLoader({
         name: item.name,
         ...(item.category ? { category: item.category } : {}),
         ...(item.description ? { description: item.description } : {}),
+        ...(item.options.length > 0 ? { options: item.options } : {}),
         ...(item.is_available ? {} : { available: false }),
       })),
     };

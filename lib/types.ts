@@ -14,6 +14,7 @@ export type MenuItem = {
   category: string | null;
   name: string;
   description: string | null;
+  options: string[]; // e.g. ["iced", "hot"]; one entry = fixed label, none = no options
   is_available: boolean;
   sort_order: number;
   created_at: string;
@@ -24,6 +25,7 @@ export type OrderItem = {
   order_id: string;
   menu_item_id: string | null;
   item_name: string;
+  option: string | null; // the option this drink was ordered with, e.g. "iced"
   quantity: number;
   created_at: string;
 };

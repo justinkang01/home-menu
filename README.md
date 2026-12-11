@@ -52,14 +52,21 @@ Loading replaces all current items (past orders keep their item names). The iPad
 {
   "name": "cafe 205 — winter",
   "items": [
-    { "name": "First Snow", "category": "Drinks", "description": "milk punch · marshmallow · jasmine" },
-    { "name": "Americano", "category": "Drinks", "description": "iced | hot" },
+    { "name": "First Snow", "category": "Drinks", "description": "milk punch · marshmallow · jasmine", "options": ["iced"] },
+    { "name": "Americano", "category": "Drinks", "options": ["iced", "hot"] },
     { "name": "Gumbo", "category": "Food", "available": false }
   ]
 }
 ```
 
 Only `name` is required per item. Items appear in the order listed; `"available": false` loads an item as 86'd.
+
+`options` controls drink choices on the iPad:
+- **Two or more** (`["iced", "hot"]`): the guest picks one per drink, and the order on the dashboard shows it, e.g. "Latte (iced)".
+- **Exactly one** (`["hot"]`): shown as a small label next to the name; nothing to pick.
+- **None**: no options.
+
+You can also change an item's options from the dashboard: **Edit**, then type them comma-separated in the Options box.
 
 ## Tech stack
 
