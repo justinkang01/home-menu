@@ -7,7 +7,7 @@ A simple menu + order tracker for home cafes. Guests order on a shared iPad at t
 - **Laptop** runs the app and keeps all data in one SQLite file (`data/home-menu.db`). The host creates a menu and gets a private admin link to manage items and watch orders come in (the dashboard checks for new orders every 2 seconds).
 - **Ordering iPad** on the same Wi-Fi stays open on the menu's ordering link (`http://<laptop>.local:3000/m/<slug>`, shown on the admin dashboard). A guest taps items, taps **Place order**, types their name, and sends it. A confirmation shows for 6 seconds, then the iPad resets to the menu for the next guest. No accounts, no passwords, no payments — this just tracks who ordered what.
 - The dashboard is a board: **New** and **Preparing** columns (oldest order on top, with how long it's been waiting), one big button per order (**Start preparing** → **Mark served**), and a **Served** list with Undo. The browser tab shows how many new orders are waiting, e.g. "(2) cafe 205".
-- The menu panel has an **Available / 86'd** switch per item; 86'd items disappear from the iPad within 30 seconds. **Edit menu** opens the tools for loading a menu file, adding, editing and deleting items.
+- The menu panel has an **Available / 86'd** switch per item; 86'd items disappear from the iPad within a few seconds (if one was in a guest's order, it's removed and they're told it sold out). **Edit menu** opens the tools for loading a menu file, adding, editing and deleting items.
 
 ## Running it at the cafe
 
@@ -46,7 +46,7 @@ The **Menu items** section of the admin dashboard can replace the whole menu in 
 - **Upload JSON file:** load a file straight from your computer.
 - **Download current menu as JSON:** saves the current items as a file — an easy starting point for a new preset.
 
-Loading replaces all current items (past orders keep their item names). The iPad picks up the new menu within 30 seconds.
+Loading replaces all current items (past orders keep their item names). The iPad picks up the new menu within a few seconds.
 
 ```json
 {

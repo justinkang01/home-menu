@@ -249,18 +249,31 @@ function resolveOption(item: MenuItem, requested: string | null): string | null 
   return item.options.find((o) => o.toLowerCase() === requested?.trim().toLowerCase()); // undefined = invalid
 }
 
-// Creates the order from items that are on this menu and available. Items that
-// were 86'd in the meantime are skipped; a missing or unknown option is an error.
+// Creates the order from items that are on this menu and available. If any
+// item was 86'd (or removed) since the guest added it, nothing is ordered and
+// the sold-out names come back so the iPad can tell the guest. A missing or
+// unknown option is also an error.
 export function createOrder(
   menuId: string,
   guestName: string,
   lines: { menu_item_id: string; option: string | null; quantity: number }[]
-): { order: Order } | { error: string } {
-  const available = new Map(listMenuItems(menuId, { availableOnly: true }).map((i) => [i.id, i]));
+): { order: Order } | { error: string; soldOut?: string[] } {
+  const allItems = new Map(listMenuItems(menuId).map((i) => [i.id, i]));
+  const soldOut = Array.from(
+    new Set(
+      lines
+        .map((l) => allItems.get(l.menu_item_id))
+        .filter((item) => !item || !item.is_available)
+        .map((item) => item?.name ?? "An item")
+    )
+  );
+  if (soldOut.length > 0) {
+    return { error: `${soldOut.join(", ")} just sold out`, soldOut };
+  }
+
   const validLines: { item: MenuItem; option: string | null; quantity: number }[] = [];
   for (const line of lines) {
-    const item = available.get(line.menu_item_id);
-    if (!item) continue;
+    const item = allItems.get(line.menu_item_id)!;
     const option = resolveOption(item, line.option);
     if (option === undefined) {
       return { error: `Choose ${item.options.join(" or ")} for ${item.name}` };

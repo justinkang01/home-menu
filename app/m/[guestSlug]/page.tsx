@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 
@@ -18,7 +18,8 @@ type Step = "menu" | "name" | "done";
 
 const RESET_SECONDS = 6;
 const MAX_QUANTITY = 20;
-const MENU_REFRESH_MS = 30_000;
+const MENU_REFRESH_MS = 3000; // how often the iPad checks for 86'd / changed items
+const SOLD_OUT_NOTICE_MS = 5000;
 
 // Items with two or more options (e.g. iced / hot) are picked per option;
 // an item with one option always uses it; others have no option.
@@ -45,6 +46,15 @@ export default function KioskMenuPage() {
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmedName, setConfirmedName] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(RESET_SECONDS);
+  const [soldOutNotice, setSoldOutNotice] = useState<string | null>(null);
+
+  // Latest cart/items for loadMenu, which runs on a timer.
+  const cartRef = useRef(cart);
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    cartRef.current = cart;
+    itemsRef.current = items;
+  }, [cart, items]);
 
   const loadMenu = useCallback(async () => {
     try {
@@ -58,9 +68,20 @@ export default function KioskMenuPage() {
       const loaded = data.items as PublicMenuItem[];
       setMenuName(data.menu.name);
       setItems(loaded);
-      // Drop anything from the cart that was 86'd or whose options changed.
+
+      // Drop anything from the cart that was 86'd or whose options changed,
+      // and tell the guest what happened.
       const validKeys = new Set(loaded.flatMap((item) => choicesFor(item).map((o) => cartKey(item.id, o))));
-      setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => validKeys.has(key))));
+      const removedKeys = Object.keys(cartRef.current).filter((key) => !validKeys.has(key));
+      if (removedKeys.length > 0) {
+        const names = Array.from(
+          new Set(
+            removedKeys.map((key) => itemsRef.current.find((i) => i.id === key.split("|")[0])?.name ?? "An item")
+          )
+        );
+        setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => validKeys.has(key))));
+        setSoldOutNotice(`Sorry, ${names.join(" and ")} just sold out and ${names.length === 1 ? "was" : "were"} removed from your order.`);
+      }
     } finally {
       setLoading(false);
     }
@@ -70,18 +91,33 @@ export default function KioskMenuPage() {
     loadMenu();
   }, [loadMenu]);
 
-  // Keep an idle iPad in sync when the host loads a new menu or 86's an item.
+  // Keep the iPad in sync when the host 86's an item or loads a new menu:
+  // check every few seconds while ordering, and right away when the iPad wakes.
   useEffect(() => {
-    if (step !== "menu") return;
-    const interval = setInterval(() => {
+    if (step === "done") return;
+    const refreshIfVisible = () => {
       if (document.visibilityState === "visible") loadMenu();
-    }, MENU_REFRESH_MS);
-    return () => clearInterval(interval);
+    };
+    const interval = setInterval(refreshIfVisible, MENU_REFRESH_MS);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
   }, [step, loadMenu]);
+
+  useEffect(() => {
+    if (!soldOutNotice) return;
+    const timer = setTimeout(() => setSoldOutNotice(null), SOLD_OUT_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [soldOutNotice]);
 
   const resetForNextGuest = useCallback(() => {
     setCart({});
     setPickingFor(null);
+    setSoldOutNotice(null);
     setName("");
     setConfirmedName("");
     setOrderError(null);
@@ -121,6 +157,18 @@ export default function KioskMenuPage() {
   );
   const cartCount = cartLines.reduce((sum, line) => sum + line.quantity, 0);
 
+  // If everything in the order sold out while reviewing it, go back to the menu.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to items selling out
+    if (step === "name" && cartCount === 0) setStep("menu");
+  }, [step, cartCount]);
+
+  // Close the iced/hot popup if that drink sells out while it's open.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to items selling out
+    if (pickingFor && !items.some((i) => i.id === pickingFor.id)) setPickingFor(null);
+  }, [pickingFor, items]);
+
   async function placeOrder(e: React.FormEvent) {
     e.preventDefault();
     const trimmedName = name.trim();
@@ -142,6 +190,13 @@ export default function KioskMenuPage() {
         }),
       });
 
+      if (res.status === 409) {
+        // Something sold out while the guest was ordering: refresh the menu,
+        // which removes it from the order and shows the sold-out message.
+        setOrderError("Part of your order just sold out. Please check it and send again.");
+        await loadMenu();
+        return;
+      }
       if (!res.ok) {
         setOrderError("Something went wrong placing your order. Please try again.");
         return;
@@ -246,6 +301,15 @@ export default function KioskMenuPage() {
           <p className="text-lg text-muted">Nothing on the menu right now.</p>
         )}
       </section>
+
+      {soldOutNotice && (
+        <div
+          role="status"
+          className="fixed inset-x-0 top-6 z-20 mx-auto w-fit max-w-[90vw] rounded-xl bg-foreground px-6 py-4 text-lg text-white shadow-lg"
+        >
+          {soldOutNotice}
+        </div>
+      )}
 
       {cartCount > 0 && step === "menu" && (
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-white px-8 py-4">
