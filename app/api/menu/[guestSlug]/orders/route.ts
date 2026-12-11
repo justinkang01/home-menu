@@ -42,7 +42,11 @@ export async function POST(
   );
 
   if ("error" in result) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    // 409 = something in the order sold out since it was added; nothing was ordered.
+    return NextResponse.json(
+      { error: result.error, soldOut: result.soldOut ?? [] },
+      { status: result.soldOut ? 409 : 400 }
+    );
   }
 
   return NextResponse.json({ order: result.order });
