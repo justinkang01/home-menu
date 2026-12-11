@@ -39,6 +39,7 @@ export default function KioskMenuPage() {
   const [step, setStep] = useState<Step>("menu");
   const [cart, setCart] = useState<Record<string, number>>({}); // cartKey -> quantity
   const [pickingFor, setPickingFor] = useState<PublicMenuItem | null>(null); // option popup
+  const [pickDraft, setPickDraft] = useState<Record<string, number>>({}); // option -> qty, not yet in cart
   const [name, setName] = useState("");
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -232,7 +233,10 @@ export default function KioskMenuPage() {
                     item={item}
                     quantityFor={(option) => cart[cartKey(item.id, option)] ?? 0}
                     onChange={(option, delta) => updateCartQuantity(cartKey(item.id, option), delta)}
-                    onPickOption={() => setPickingFor(item)}
+                    onPickOption={() => {
+                      setPickDraft({});
+                      setPickingFor(item);
+                    }}
                   />
                 ))}
             </div>
@@ -283,26 +287,57 @@ export default function KioskMenuPage() {
               <h2 className="text-2xl font-semibold">{pickingFor.name}</h2>
               <p className="mt-1 text-lg text-muted">How would you like it?</p>
             </div>
-            <div className={`grid gap-3 ${pickingFor.options.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
-              {pickingFor.options.map((option) => (
-                <button
-                  key={option}
-                  onClick={() => {
-                    updateCartQuantity(cartKey(pickingFor.id, option), 1);
-                    setPickingFor(null);
-                  }}
-                  className="h-24 rounded-xl bg-accent text-2xl font-semibold text-accent-foreground capitalize active:bg-accent-hover"
-                >
-                  {option}
-                </button>
-              ))}
+            <div className="flex flex-col gap-3">
+              {pickingFor.options.map((option) => {
+                const quantity = pickDraft[option] ?? 0;
+                const change = (delta: number) =>
+                  setPickDraft((prev) => ({
+                    ...prev,
+                    [option]: Math.min(MAX_QUANTITY, Math.max(0, (prev[option] ?? 0) + delta)),
+                  }));
+                return (
+                  <div
+                    key={option}
+                    className={`flex min-h-20 items-center justify-between gap-3 rounded-xl border-2 bg-white px-5 py-3 ${
+                      quantity > 0 ? "border-accent" : "border-border"
+                    }`}
+                  >
+                    <button
+                      onClick={() => change(1)}
+                      className="min-w-0 flex-1 self-stretch text-left text-2xl font-medium capitalize"
+                    >
+                      {option}
+                    </button>
+                    <Stepper label={`${option} ${pickingFor.name}`} quantity={quantity} onChange={change} />
+                  </div>
+                );
+              })}
             </div>
-            <button
-              onClick={() => setPickingFor(null)}
-              className="rounded-xl border border-border bg-white px-4 py-3 text-lg active:bg-border-soft"
-            >
-              Cancel
-            </button>
+            {(() => {
+              const draftCount = Object.values(pickDraft).reduce((sum, qty) => sum + qty, 0);
+              return (
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setPickingFor(null)}
+                    className="flex-1 rounded-xl border border-border bg-white px-4 py-3 text-lg active:bg-border-soft"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    disabled={draftCount === 0}
+                    onClick={() => {
+                      for (const [option, qty] of Object.entries(pickDraft)) {
+                        if (qty > 0) updateCartQuantity(cartKey(pickingFor.id, option), qty);
+                      }
+                      setPickingFor(null);
+                    }}
+                    className="flex-[2] rounded-xl bg-accent px-4 py-3 text-lg font-semibold text-accent-foreground active:bg-accent-hover disabled:bg-border disabled:text-muted"
+                  >
+                    Add to order
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -392,6 +427,8 @@ function MenuItemCard({
         )}
       </p>
       {item.description && <p className="mt-1 text-base text-muted">{item.description}</p>}
+      {/* Show the choices up front, e.g. "iced | hot", so guests know before tapping. */}
+      {pickOne && <p className="mt-1 text-base text-muted">{item.options.join(" | ")}</p>}
     </>
   );
 
