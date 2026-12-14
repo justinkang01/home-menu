@@ -38,6 +38,8 @@ This builds the app and serves it on your Wi-Fi at port 3000, and keeps the Mac 
 
 Everything lives in `data/home-menu.db` (ignored by git). To back up, copy the `data` folder while the app is stopped. To start fresh, stop the app and delete the folder. Set `DATABASE_PATH` in `.env.local` to keep the file somewhere else.
 
+To get your orders out, use **Export orders** on the dashboard: **Today's orders** or **All orders** as a CSV file that opens in Numbers, Excel or Google Sheets. There's one row per item ordered (date, time, order #, name, item, option, quantity, status). Times are in New York time; set `CAFE_TIME_ZONE` (e.g. `America/Los_Angeles`) to change it. This works the same on Railway.
+
 ### Loading a menu from JSON
 
 The **Menu items** section of the admin dashboard can replace the whole menu in one step:

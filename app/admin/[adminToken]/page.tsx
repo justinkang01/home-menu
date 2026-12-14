@@ -261,6 +261,27 @@ export default function AdminPage() {
               )}
             </div>
           </details>
+          <details className="relative">
+            <summary className="cursor-pointer list-none rounded-md border border-border bg-white px-3 py-1 hover:bg-border-soft">
+              Export orders
+            </summary>
+            <div className="absolute right-0 z-10 mt-1 flex w-56 flex-col rounded-lg border border-border bg-white p-1 shadow-lg">
+              <a
+                href={`/api/admin/${adminToken}/export?day=today`}
+                download
+                className="rounded-md px-3 py-2 hover:bg-border-soft"
+              >
+                Today&apos;s orders (CSV)
+              </a>
+              <a
+                href={`/api/admin/${adminToken}/export`}
+                download
+                className="rounded-md px-3 py-2 hover:bg-border-soft"
+              >
+                All orders (CSV)
+              </a>
+            </div>
+          </details>
         </div>
       </header>
 

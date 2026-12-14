@@ -230,6 +230,29 @@ export function listOrders(menuId: string): Order[] {
   return orders.map((o) => ({ ...o, order_items: itemsByOrder.get(o.id) ?? [] }));
 }
 
+// Every ordered item, oldest first, for the CSV export (no 200-order limit).
+export type OrderLineRow = {
+  order_id: string;
+  guest_name: string;
+  status: OrderStatus;
+  created_at: string;
+  item_name: string;
+  option: string | null;
+  quantity: number;
+};
+
+export function listAllOrderLines(menuId: string): OrderLineRow[] {
+  return db()
+    .prepare(
+      `select o.id as order_id, o.guest_name, o.status, o.created_at,
+              oi.item_name, oi.option, oi.quantity
+       from orders o join order_items oi on oi.order_id = o.id
+       where o.menu_id = ?
+       order by o.created_at, oi.created_at, oi.rowid`
+    )
+    .all(menuId) as OrderLineRow[];
+}
+
 function getOrder(menuId: string, orderId: string): Order | null {
   const order = db()
     .prepare("select * from orders where id = ? and menu_id = ?")
